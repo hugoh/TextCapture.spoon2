@@ -8,6 +8,21 @@ const SLOW = 1;
 const WORKING_DURATION = 60;
 const ERROR_DURATION = 6;
 
+/** @typedef {(text: string) => string} Fixup */
+
+/**
+ * What Vision often misreads, fixed in this order.
+ * @type {Record<string, Fixup>}
+ */
+const BUILT_IN_FIXUPS = {
+  zeros: (text) =>
+    text.replace(/(?<![\w.])[vV]?[\dO]+(?:\.[\dO]+)+(?!\w)/g, (number) =>
+      /\d/.test(number) ? number.replaceAll("O", "0") : number,
+    ),
+  versionPrefix: (text) =>
+    text.replace(/(?<![\w.])V(?=\d+(?:\.\d+)+(?!\w))/g, "v"),
+};
+
 const log = createLog(name);
 
 let busy = false;
@@ -44,6 +59,27 @@ async function selectArea(file) {
   }
 }
 
+/**
+ * Runs the fixups that are on. One that fails is skipped, not to lose the text.
+ * @param {string} text
+ */
+function fixUp(text) {
+  let fixed = text;
+  const fixups = { ...BUILT_IN_FIXUPS, ...TextCapture.fixups };
+  for (const [key, setting] of Object.entries(fixups)) {
+    if (setting === false) continue;
+    const fixup = setting === true ? BUILT_IN_FIXUPS[key] : setting;
+    try {
+      const result = fixup(fixed);
+      if (typeof result !== "string") throw new Error("it returned no text");
+      fixed = result;
+    } catch (error) {
+      log.error(`Fixup ${key} skipped: ${reason(error)}`);
+    }
+  }
+  return fixed;
+}
+
 /** @param {string} file */
 async function recognize(file) {
   const { languages, lineBreaks } = TextCapture;
@@ -56,10 +92,11 @@ async function recognize(file) {
       .show();
   });
   try {
-    const { text } = await hs.ocr.recognizeText(
+    const result = await hs.ocr.recognizeText(
       file,
       languages ? { languages } : { automaticallyDetectsLanguage: true },
     );
+    const text = fixUp(result.text);
     return lineBreaks ? text : text.replaceAll("\n", " ");
   } finally {
     timer.stop();
@@ -93,6 +130,14 @@ const TextCapture = {
    * @type {string[] | null}
    */
   languages: null,
+
+  /**
+   * Corrections to the recognized text, by name. The built-in ones, `zeros` and
+   * `versionPrefix`, are on unless set to `false`. Add your own as functions
+   * that take the text and return it corrected; they run after the built-in ones.
+   * @type {Record<string, boolean | ((text: string) => string)>}
+   */
+  fixups: {},
 
   /** Whether to keep line breaks. If not, the text is copied as one line. */
   lineBreaks: true,
