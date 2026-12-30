@@ -53,10 +53,37 @@ function, `hs.spoons.TextCapture.capture()`.
 
 | Setting      | Default  | Does                                                                                     |
 | ------------ | -------- | ---------------------------------------------------------------------------------------- |
+| `fixups` | `{}` | Corrections to turn off or add: see [below](#fixups) |
 | `languages`  | detected | The languages to look for, such as `["en-US", "fr-FR"]`                                  |
 | `lineBreaks` | `true`   | Whether to keep line breaks. If not, the text is copied as one line                      |
 
 `hs.ocr.supportedLanguages()` lists the languages your Mac can recognize.
+
+## Fixups
+
+Some characters look the same in many fonts, and are often misread. Fixups correct the text before it is copied. These
+are built in, and on by default:
+
+| Fixup           | Does                                                              | Example               |
+| --------------- | ----------------------------------------------------------------- | --------------------- |
+| `zeros`         | Turns the letter O into a zero in dotted numbers                  | `vO.1.0` to `v0.1.0`  |
+| `versionPrefix` | Makes the V before a version number lowercase, even if it was not | `V1.0.1` to `v1.0.1`  |
+
+Turn one off by setting it to `false`, and add your own as functions that take the text and return it corrected:
+
+```js
+hs.spoons.use("TextCapture", {
+  config: {
+    fixups: {
+      versionPrefix: false,
+      straightQuotes: (text) => text.replace(/[“”]/g, '"'),
+    },
+  },
+});
+```
+
+Yours run after the built-in ones, in the order listed. One with a built-in's name replaces it. A fixup that fails is
+skipped, and logged to the Hammerspoon console.
 
 ## Good to know
 

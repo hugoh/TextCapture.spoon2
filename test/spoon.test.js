@@ -52,6 +52,70 @@ test("without line breaks, the text is one line", async (t) => {
   assert.equal(clipboard(), "a sentence on two lines");
 });
 
+/** What is copied when `text` is read. */
+async function copied({ spoon, mac, clipboard }, text) {
+  mac.recognize = () => text;
+  await spoon.capture();
+  return clipboard();
+}
+
+test("misread version and dotted numbers are fixed, and nothing else", async (t) => {
+  const mac = setup(t);
+  for (const [read, expected] of [
+    ["vO.1.0", "v0.1.0"],
+    ["V1.0.1", "v1.0.1"],
+    ["(VO.1O.O-rc.1)", "(v0.10.0-rc.1)"],
+    ["1O.O.0.1 and O.5", "10.0.0.1 and 0.5"],
+    ["O.O", "O.O"],
+    ["V8 IOU 1O NO.1 file.O.1", "V8 IOU 1O NO.1 file.O.1"],
+    ["Version V. On", "Version V. On"],
+  ])
+    assert.equal(await copied(mac, read), expected);
+});
+
+test("each fixup can be turned off, and back on", async (t) => {
+  const mac = setup(t);
+  mac.spoon.fixups = { zeros: false };
+  assert.equal(await copied(mac, "vO.1.0 V1.0.1"), "vO.1.0 v1.0.1");
+  mac.spoon.fixups = { versionPrefix: false };
+  assert.equal(await copied(mac, "vO.1.0 V1.0.1"), "v0.1.0 V1.0.1");
+  mac.spoon.fixups = { zeros: true, versionPrefix: true };
+  assert.equal(await copied(mac, "vO.1.0 V1.0.1"), "v0.1.0 v1.0.1");
+});
+
+test("fixups can be added, and run after the built-in ones", async (t) => {
+  const mac = setup(t);
+  mac.spoon.fixups = {
+    release: (text) => text.replace("v0.1.0", "first release"),
+    shout: (text) => text.toUpperCase(),
+  };
+  assert.equal(await copied(mac, "vO.1.0"), "FIRST RELEASE");
+});
+
+test("a function replaces the built-in fixup of that name", async (t) => {
+  const mac = setup(t);
+  mac.spoon.fixups = { zeros: (text) => text.replaceAll("O", "0") };
+  assert.equal(await copied(mac, "NO.1"), "N0.1");
+});
+
+test("a broken fixup is logged and skipped", async (t) => {
+  const mac = setup(t);
+  mac.spoon.fixups = {
+    throws: () => {
+      throw new Error("oops");
+    },
+    forgetsToReturn: () => {},
+    unknown: true,
+    works: (text) => `${text}!`,
+  };
+  assert.equal(await copied(mac, "vO.1.0"), "v0.1.0!");
+  assert.equal(mac.errors.length, 3);
+  assert.match(mac.errors[0], /throws.*oops/);
+  assert.match(mac.errors[1], /forgetsToReturn/);
+  assert.match(mac.errors[2], /unknown/);
+  assert.deepEqual(mac.ctl.alerts, ["Text copied"]);
+});
+
 test("the language is detected, unless languages are set", async (t) => {
   const { ctl, spoon } = setup(t);
   await spoon.capture();
